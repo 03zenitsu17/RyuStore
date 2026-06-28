@@ -12,6 +12,9 @@ log = logging.getLogger("bot")
 
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 GROQ_KEY = os.environ.get("GROQ_API_KEY")
+if not BOT_TOKEN or not GROQ_KEY:
+    print("ERROR: Faltan TELEGRAM_BOT_TOKEN o GROQ_API_KEY en variables de entorno")
+    sys.exit(1)
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 CHAT_ID = 8507191434
@@ -116,15 +119,30 @@ def _reformular_consulta(mensaje):
     if not historial: return mensaje
     baja = mensaje.lower().strip()
     ult_top = (historial[-1].get("topico") or "") or _topico_previo()
+
     if any(p in baja for p in ["ahora sobre", "ahora quiero", "cambia", "cambiar", "otra cosa", "diferente"]):
         return mensaje
+
+    # Si el ultimo tema era clima, sacar ciudad de cualquier forma
+    if ult_top.startswith("clima"):
+        limpio = baja
+        for p in ["tiempo en", "tiempo de", "tiempo para", "clima en", "clima de"]:
+            limpio = re.sub(r'^y?\s*' + re.escape(p) + r'\s*', '', limpio).strip()
+        if limpio == baja:
+            limpio = re.sub(r'^(?:y\s+|y\s*)?(?:en|de|para|del|de la)?\s*', '', baja).strip()
+        if limpio and len(limpio.split()) <= 2 and not any(w in limpio for w in ["tiempo", "clima", "que", "como", "cuando", "donde"]):
+            return f"tiempo en {limpio}"
+
+    if baja.startswith(("y ", "pero ", "entonces ", "tambien ", "también ")):
+        resto = re.sub(r'^(?:y|pero|entonces|tambien|también)\s+', '', baja)
+        return f"{ult_top} {resto}" if ult_top else mensaje
+
     m = re.match(r'(?:y\s+)?(?:en|de|para)\s+(.+?)\s*\??$', baja)
     if m:
-        return f"tiempo en {m.group(1)}" if ult_top.startswith("clima") else f"{ult_top} en {m.group(1)}"
-    if baja.startswith(("y ", "pero ", "entonces ", "tambien ", "también ")):
-        return f"{ult_top} {re.sub(r'^(?:y|pero|entonces|tambien|también)\s+', '', baja)}" if ult_top else mensaje
+        return f"{ult_top} en {m.group(1)}" if ult_top else mensaje
     m = re.match(r'(?:el|la|los|las|del|de la|sus)\s+(.+)$', baja)
-    if m and ult_top: return f"{ult_top} {m.group(1)}"
+    if m and ult_top:
+        return f"{ult_top} {m.group(1)}"
     if len(baja.split()) <= 4:
         if baja in ["dime mas", "dime más", "sigue", "continua", "continúa", "más info", "mas info"]:
             return f"{ult_top} mas informacion" if ult_top else mensaje
@@ -314,8 +332,9 @@ def poll():
     while True:
         try:
             r = http.get(f"{API}/getUpdates", params={"offset": last_update + 1, "timeout": 30})
-            if r.json().get("ok"):
-                for upd in r.json()["result"]:
+            data = r.json()
+            if data.get("ok"):
+                for upd in data["result"]:
                     last_update = upd["update_id"]
                     msg = upd.get("message") or upd.get("edited_message")
                     if msg and msg.get("text") and msg["chat"]["id"] == CHAT_ID:
@@ -326,9 +345,10 @@ def poll():
                             resp = _procesar_recordatorio(texto) or generar_respuesta(texto)
                             if resp:
                                 http.post(f"{API}/sendMessage", json={"chat_id": CHAT_ID, "text": resp})
-                        except: pass
+                        except Exception as e:
+                            log.error(f"Resp error: {e}")
         except Exception as e:
-            log.warning(f"Poll error: {e}")
+            log.error(f"Poll error: {e}")
             time.sleep(3)
 
 if __name__ == "__main__":
