@@ -11,9 +11,9 @@ logging.basicConfig(
 log = logging.getLogger("bot")
 
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
-GROQ_KEY = os.environ.get("GROQ_API_KEY")
-if not BOT_TOKEN or not GROQ_KEY:
-    print("ERROR: Faltan TELEGRAM_BOT_TOKEN o GROQ_API_KEY en variables de entorno")
+AI_KEY = os.environ.get("DEEPSEEK_API_KEY", "sk-92303fe49a6a456099d71437b8b40a00")
+if not BOT_TOKEN or not AI_KEY:
+    print("ERROR: Faltan TELEGRAM_BOT_TOKEN o DEEPSEEK_API_KEY")
     sys.exit(1)
 
 API = f"https://api.telegram.org/bot{BOT_TOKEN}"
@@ -21,16 +21,16 @@ CHAT_ID = 8507191434
 http = httpx.Client(timeout=30, headers={"User-Agent": "Mozilla/5.0"})
 last_update = 0
 
-# --- IA via Groq ---
-SYSTEM_PROMPT = "Eres RyuBot, un asistente util y conversacional. Respondes SIEMPRE en espanol, directo y natural. Usas el historial para seguir la conversacion. Si recibes datos extra, usalos para responder con datos concretos. No usas emojis excesivos."
+# --- IA via DeepSeek ---
+SYSTEM_PROMPT = "Eres RyuBot, un asistente util y conversacional. Respondes SIEMPRE en espanol, directo y natural. Usas el historial para seguir la conversacion. Si recibes datos extra, usalos para responder con datos concretos."
 
-def groq_chat(messages):
-    r = http.post("https://api.groq.com/openai/v1/chat/completions", json={
-        "model": "llama-3.3-70b-versatile",
+def ia_chat(messages):
+    r = http.post("https://api.deepseek.com/v1/chat/completions", json={
+        "model": "deepseek-chat",
         "messages": messages,
-        "max_tokens": 200,
+        "max_tokens": 250,
         "temperature": 0.7,
-    }, headers={"Authorization": f"Bearer {GROQ_KEY}", "Content-Type": "application/json"}, timeout=20)
+    }, headers={"Authorization": f"Bearer {AI_KEY}", "Content-Type": "application/json"}, timeout=30)
     return r.json()["choices"][0]["message"]["content"].strip()
 
 # --- Busqueda web ---
@@ -220,12 +220,12 @@ def generar_respuesta(mensaje):
     msgs.append({"role": "user", "content": prompt})
 
     try:
-        rta = groq_chat(msgs)
+        rta = ia_chat(msgs)
         if not rta: raise ValueError("Vacia")
         recordar(mensaje, rta)
         return rta[:1500]
     except Exception as e:
-        log.warning(f"Groq fallo: {e}")
+        log.warning(f"IA fallo: {e}")
         if ctx:
             rta = ctx[:1500]
             recordar(mensaje, rta)
